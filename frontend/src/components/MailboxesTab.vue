@@ -1,5 +1,5 @@
 <script setup>
-import { computed, ref } from 'vue';
+import { computed, ref, watch } from 'vue';
 
 const props = defineProps({
   allowedDomains: { type: Array, default: () => [] },
@@ -29,6 +29,7 @@ const genRemark = ref('');
 const statusFilter = ref('');
 const mailboxSearch = ref('');
 const selectedAddresses = ref([]);
+const selectedMap = new Map();
 const batchTargetStatus = ref('已审核');
 
 const editingAddress = ref('');
@@ -42,7 +43,6 @@ const totalPages = computed(() =>
 );
 
 function emitQuery(nextPage = 1, nextPageSize = props.pageSize) {
-  selectedAddresses.value = [];
   emit('query-change', {
     page: nextPage,
     pageSize: nextPageSize,
@@ -51,6 +51,24 @@ function emitQuery(nextPage = 1, nextPageSize = props.pageSize) {
   });
 }
 
+watch(
+  [selectedAddresses, () => props.mailboxes],
+  () => {
+    const selectedSet = new Set(selectedAddresses.value);
+    for (const addr of selectedMap.keys()) {
+      if (!selectedSet.has(addr)) {
+        selectedMap.delete(addr);
+      }
+    }
+    for (const mb of props.mailboxes) {
+      if (selectedSet.has(mb.address)) {
+        selectedMap.set(mb.address, { ...mb });
+      }
+    }
+  },
+  { deep: true }
+);
+
 const allChecked = computed(
   () =>
     props.mailboxes.length > 0 &&
@@ -58,11 +76,18 @@ const allChecked = computed(
 );
 
 function toggleAllChecked() {
+  const pageAddresses = props.mailboxes.map((m) => m.address);
   if (allChecked.value) {
-    selectedAddresses.value = [];
+    const pageSet = new Set(pageAddresses);
+    selectedAddresses.value = selectedAddresses.value.filter((addr) => !pageSet.has(addr));
   } else {
-    selectedAddresses.value = props.mailboxes.map((m) => m.address);
+    selectedAddresses.value = [...new Set([...selectedAddresses.value, ...pageAddresses])];
   }
+}
+
+function clearSelection() {
+  selectedAddresses.value = [];
+  selectedMap.clear();
 }
 
 function handleCreateBatch() {
@@ -107,6 +132,15 @@ function saveField(address, field) {
   );
 }
 
+function truncateMiddle(val, maxLen = 16) {
+  const str = String(val ?? '').trim();
+  if (!str) return '-';
+  if (str.length <= maxLen) return str;
+  const head = Math.ceil((maxLen - 3) / 2);
+  const tail = Math.floor((maxLen - 3) / 2);
+  return `${str.slice(0, head)}...${str.slice(-tail)}`;
+}
+
 function csvEscape(val) {
   const str = String(val ?? '');
   if (/[",\n\r]/.test(str)) {
@@ -115,26 +149,55 @@ function csvEscape(val) {
   return str;
 }
 
+const EXPORT_FIELDS = [
+  { key: 'index', label: '序号', get: (_mb, idx) => idx + 1 },
+  { key: 'address', label: '邮箱地址', get: (mb) => mb.address },
+  { key: 'status', label: '状态', get: (mb) => mb.status || '未审核' },
+  { key: 'account', label: '账号', get: (mb) => mb.account || '' },
+  { key: 'password', label: '密码', get: (mb) => mb.password || '' },
+  { key: 'remark', label: '备注', get: (mb) => mb.remark || '' },
+  { key: 'created_at', label: '创建时间', get: (mb) => mb.created_at || '' },
+];
+
+const showExportModal = ref(false);
+const selectedExportFields = ref(EXPORT_FIELDS.map((f) => f.key));
+
+const allExportFieldsChecked = computed(
+  () => selectedExportFields.value.length === EXPORT_FIELDS.length
+);
+
+function toggleAllExportFields() {
+  if (allExportFieldsChecked.value) {
+    selectedExportFields.value = [];
+  } else {
+    selectedExportFields.value = EXPORT_FIELDS.map((f) => f.key);
+  }
+}
+
+function openExportModal() {
+  if (selectedAddresses.value.length === 0) return;
+  showExportModal.value = true;
+}
+
 function exportSelectedMailboxes() {
   if (selectedAddresses.value.length === 0) return;
-  const selectedRows = props.mailboxes.filter((mb) =>
-    selectedAddresses.value.includes(mb.address)
+  const activeFields = EXPORT_FIELDS.filter((f) =>
+    selectedExportFields.value.includes(f.key)
   );
-  const headers = ['序号', '邮箱地址', '状态', '账号', '密码', '备注', '创建时间'];
+  if (activeFields.length === 0) {
+    emit('toast', '请至少选择一个导出字段');
+    return;
+  }
+
+  const selectedRows = selectedAddresses.value
+    .map((addr) => selectedMap.get(addr))
+    .filter(Boolean);
+  if (selectedRows.length === 0) return;
+  const headers = activeFields.map((f) => f.label);
   const lines = [
-    headers.join(','),
+    headers.map(csvEscape).join(','),
     ...selectedRows.map((mb, idx) =>
-      [
-        idx + 1,
-        mb.address,
-        mb.status || '未审核',
-        mb.account || '',
-        mb.password || '',
-        mb.remark || '',
-        mb.created_at || '',
-      ]
-        .map(csvEscape)
-        .join(',')
+      activeFields.map((f) => csvEscape(f.get(mb, idx))).join(',')
     ),
   ];
 
@@ -148,6 +211,7 @@ function exportSelectedMailboxes() {
   a.download = `mailboxes_${stamp}.csv`;
   a.click();
   URL.revokeObjectURL(url);
+  showExportModal.value = false;
   emit('toast', `已导出 ${selectedRows.length} 条邮箱记录`);
 }
 </script>
@@ -233,9 +297,16 @@ function exportSelectedMailboxes() {
         <button
           v-if="selectedAddresses.length > 0"
           class="btn btn-primary"
-          @click="exportSelectedMailboxes"
+          @click="openExportModal"
         >
           📥 导出选中 ({{ selectedAddresses.length }})
+        </button>
+        <button
+          v-if="selectedAddresses.length > 0"
+          class="btn btn-sm"
+          @click="clearSelection"
+        >
+          清空已选
         </button>
       </div>
     </div>
@@ -271,8 +342,12 @@ function exportSelectedMailboxes() {
             </td>
             <td class="cell-muted">{{ (page - 1) * pageSize + index + 1 }}</td>
             <td>
-              <span class="cell-bold copyable" @click="emit('copy', mb.address, '邮箱')">
-                {{ mb.address }}
+              <span
+                class="cell-bold copyable nowrap-text"
+                :title="mb.address"
+                @click="emit('copy', mb.address, '邮箱')"
+              >
+                {{ truncateMiddle(mb.address, 26) }}
               </span>
             </td>
             <td>
@@ -309,10 +384,12 @@ function exportSelectedMailboxes() {
               </div>
               <div v-else class="row-actions">
                 <span
+                  class="nowrap-text"
                   :class="{ copyable: mb.account }"
+                  :title="mb.account || ''"
                   @click="mb.account && emit('copy', mb.account, '账号')"
                 >
-                  {{ mb.account || '-' }}
+                  {{ truncateMiddle(mb.account) }}
                 </span>
                 <button
                   class="btn btn-sm"
@@ -355,10 +432,12 @@ function exportSelectedMailboxes() {
               </div>
               <div v-else class="row-actions">
                 <span
+                  class="nowrap-text"
                   :class="{ copyable: mb.password }"
+                  :title="mb.password || ''"
                   @click="mb.password && emit('copy', mb.password, '密码')"
                 >
-                  {{ mb.password || '-' }}
+                  {{ truncateMiddle(mb.password) }}
                 </span>
                 <button
                   class="btn btn-sm"
@@ -401,10 +480,12 @@ function exportSelectedMailboxes() {
               </div>
               <div v-else class="row-actions">
                 <span
+                  class="nowrap-text"
                   :class="{ copyable: mb.remark }"
+                  :title="mb.remark || ''"
                   @click="mb.remark && emit('copy', mb.remark, '备注')"
                 >
-                  {{ mb.remark || '-' }}
+                  {{ truncateMiddle(mb.remark) }}
                 </span>
                 <button
                   class="btn btn-sm"
@@ -429,7 +510,7 @@ function exportSelectedMailboxes() {
                 </button>
               </div>
             </td>
-            <td class="cell-muted">{{ mb.created_at }}</td>
+            <td class="cell-muted nowrap-text">{{ mb.created_at }}</td>
             <td>
               <div class="row-actions">
                 <button class="btn btn-sm" @click="emit('jump-monitor', mb.address)">
@@ -474,6 +555,41 @@ function exportSelectedMailboxes() {
         </button>
       </div>
     </div>
+
+    <div v-if="showExportModal" class="modal-mask" @click.self="showExportModal = false">
+      <div class="modal-card">
+        <div class="export-modal-header">
+          <h3>选择导出字段（共 {{ selectedAddresses.length }} 条）</h3>
+          <button class="btn btn-sm" @click="toggleAllExportFields">
+            {{ allExportFieldsChecked ? '全不选' : '全选' }}
+          </button>
+        </div>
+        <div class="export-fields-grid">
+          <label
+            v-for="field in EXPORT_FIELDS"
+            :key="field.key"
+            class="export-field-item"
+          >
+            <input
+              v-model="selectedExportFields"
+              type="checkbox"
+              :value="field.key"
+            />
+            <span>{{ field.label }}</span>
+          </label>
+        </div>
+        <div class="modal-actions">
+          <button class="btn" @click="showExportModal = false">取消</button>
+          <button
+            class="btn btn-primary"
+            :disabled="selectedExportFields.length === 0"
+            @click="exportSelectedMailboxes"
+          >
+            确认导出
+          </button>
+        </div>
+      </div>
+    </div>
   </section>
 </template>
 
@@ -514,5 +630,57 @@ function exportSelectedMailboxes() {
   background: #fef2f2;
   color: var(--danger);
   border-color: #fecaca;
+}
+.nowrap-text {
+  white-space: nowrap;
+}
+.modal-mask {
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.4);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 50;
+}
+.modal-card {
+  width: 420px;
+  max-width: 92vw;
+  background: var(--panel);
+  padding: 20px;
+  border-radius: 12px;
+}
+.export-modal-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 14px;
+}
+.export-modal-header h3 {
+  margin: 0;
+  font-size: 16px;
+}
+.export-fields-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px 14px;
+  padding: 12px;
+  background: #f8fafc;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+.export-field-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+  cursor: pointer;
+  user-select: none;
+}
+.modal-actions {
+  margin-top: 16px;
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
 }
 </style>

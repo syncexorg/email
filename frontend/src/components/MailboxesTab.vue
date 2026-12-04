@@ -120,7 +120,7 @@ function exportSelectedMailboxes() {
   const selectedRows = props.mailboxes.filter((mb) =>
     selectedAddresses.value.includes(mb.address)
   );
-  const headers = ['序号', '邮箱地址', '状态', '账号', '密码', '创建时间'];
+  const headers = ['序号', '邮箱地址', '状态', '账号', '密码', '备注', '创建时间'];
   const lines = [
     headers.join(','),
     ...selectedRows.map((mb, idx) =>
@@ -130,6 +130,7 @@ function exportSelectedMailboxes() {
         mb.status || '未审核',
         mb.account || '',
         mb.password || '',
+        mb.remark || '',
         mb.created_at || '',
       ]
         .map(csvEscape)
@@ -251,13 +252,14 @@ function exportSelectedMailboxes() {
             <th style="width: 120px">状态</th>
             <th style="width: 200px">账号</th>
             <th style="width: 200px">密码</th>
+            <th style="width: 200px">备注</th>
             <th style="width: 160px">创建时间</th>
             <th style="width: 100px">操作</th>
           </tr>
         </thead>
         <tbody>
           <tr v-if="mailboxes.length === 0">
-            <td colspan="8" class="empty-cell">暂无邮箱记录</td>
+            <td colspan="9" class="empty-cell">暂无邮箱记录</td>
           </tr>
           <tr v-for="(mb, index) in mailboxes" :key="mb.address">
             <td>
@@ -312,8 +314,26 @@ function exportSelectedMailboxes() {
                 >
                   {{ mb.account || '-' }}
                 </span>
-                <button class="btn btn-sm" @click="startEditField(mb, 'account')">
-                  改
+                <button
+                  class="btn btn-sm"
+                  title="编辑账号"
+                  aria-label="编辑账号"
+                  @click="startEditField(mb, 'account')"
+                >
+                  <svg
+                    width="14"
+                    height="14"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="2"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                    aria-hidden="true"
+                  >
+                    <path d="M12 20h9" />
+                    <path d="M16.5 3.5a2.121 2.121 0 1 1 3 3L7 19l-4 1 1-4L16.5 3.5z" />
+                  </svg>
                 </button>
               </div>
             </td>
@@ -340,8 +360,72 @@ function exportSelectedMailboxes() {
                 >
                   {{ mb.password || '-' }}
                 </span>
-                <button class="btn btn-sm" @click="startEditField(mb, 'password')">
-                  改
+                <button
+                  class="btn btn-sm"
+                  title="编辑密码"
+                  aria-label="编辑密码"
+                  @click="startEditField(mb, 'password')"
+                >
+                  <svg
+                    width="14"
+                    height="14"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="2"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                    aria-hidden="true"
+                  >
+                    <path d="M12 20h9" />
+                    <path d="M16.5 3.5a2.121 2.121 0 1 1 3 3L7 19l-4 1 1-4L16.5 3.5z" />
+                  </svg>
+                </button>
+              </div>
+            </td>
+            <td>
+              <div
+                v-if="editingAddress === mb.address && editingField === 'remark'"
+                class="row-actions"
+              >
+                <input
+                  v-model="editingValue"
+                  class="input"
+                  style="padding: 4px 8px"
+                  placeholder="输入备注"
+                  @keyup.enter="saveField(mb.address, 'remark')"
+                />
+                <button class="btn btn-sm btn-primary" @click="saveField(mb.address, 'remark')">
+                  存
+                </button>
+              </div>
+              <div v-else class="row-actions">
+                <span
+                  :class="{ copyable: mb.remark }"
+                  @click="mb.remark && emit('copy', mb.remark, '备注')"
+                >
+                  {{ mb.remark || '-' }}
+                </span>
+                <button
+                  class="btn btn-sm"
+                  title="编辑备注"
+                  aria-label="编辑备注"
+                  @click="startEditField(mb, 'remark')"
+                >
+                  <svg
+                    width="14"
+                    height="14"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="2"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                    aria-hidden="true"
+                  >
+                    <path d="M12 20h9" />
+                    <path d="M16.5 3.5a2.121 2.121 0 1 1 3 3L7 19l-4 1 1-4L16.5 3.5z" />
+                  </svg>
                 </button>
               </div>
             </td>

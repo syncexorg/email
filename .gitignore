@@ -1,0 +1,9 @@
+node_modules/
+backend/logs/
+backend/data/
+logs/
+frontend/dist/
+*.log
+*.exe
+.DS_Store
+Thumbs.db
